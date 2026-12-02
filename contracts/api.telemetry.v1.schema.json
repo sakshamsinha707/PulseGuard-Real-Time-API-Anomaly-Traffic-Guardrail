@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulseguard.local/contracts/api.telemetry.v1.schema.json",
+  "title": "ApiTelemetryEventV1",
+  "description": "Validated API access telemetry event published to Kafka topic api.telemetry.v1 partitioned by tenant_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "tenant_id",
+    "endpoint_group",
+    "method",
+    "status_code",
+    "latency_ms",
+    "request_bytes",
+    "response_bytes",
+    "timestamp_ms"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Globally unique idempotency key for the API access event."
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Tenant identifier; also used as Kafka partition key."
+    },
+    "endpoint_group": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Logical endpoint group (e.g., auth, users, orders, payments, search, admin, billing, catalog, webhooks, health)."
+    },
+    "method": {
+      "type": "string",
+      "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"],
+      "description": "HTTP method."
+    },
+    "status_code": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599,
+      "description": "HTTP status code."
+    },
+    "latency_ms": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Request handling latency in milliseconds."
+    },
+    "request_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "HTTP request payload size in bytes."
+    },
+    "response_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "HTTP response payload size in bytes."
+    },
+    "timestamp_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Event timestamp in Unix epoch milliseconds."
+    }
+  }
+}

@@ -1,0 +1,60 @@
+server:
+  port: ${SERVER_PORT:8081}
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 16
+
+spring:
+  application:
+    name: api-telemetry-service
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: ${PULSEGUARD_REDIS_TIMEOUT_MS:200}ms
+      lettuce:
+        pool:
+          enabled: true
+          max-active: 64
+          max-idle: 32
+          min-idle: 8
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        linger.ms: 2
+        batch.size: 32768
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+        spring.json.add.type.headers: false
+
+pulseguard:
+  kafka:
+    topic: ${PULSEGUARD_KAFKA_TOPIC:api.telemetry.v1}
+    send-timeout-ms: ${PULSEGUARD_KAFKA_SEND_TIMEOUT_MS:2000}
+  idempotency:
+    key-prefix: "pulseguard:idemp:"
+    ttl-seconds: ${PULSEGUARD_IDEMPOTENCY_TTL_SECONDS:3600}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        telemetry.ingest.latency: true

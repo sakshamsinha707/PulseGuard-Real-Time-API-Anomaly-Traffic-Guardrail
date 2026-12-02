@@ -1,0 +1,137 @@
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: pulseguard-kafka
+    ports:
+      - "${KAFKA_EXTERNAL_PORT:-9094}:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_EXTERNAL_PORT:-9094}
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: ${KAFKA_NUM_PARTITIONS:-6}
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: pulseguard-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: pulseguard-prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api-telemetry-service:
+    build:
+      context: ./services/api-telemetry-service
+      dockerfile: Dockerfile
+    container_name: pulseguard-api-telemetry
+    ports:
+      - "${TELEMETRY_SERVER_PORT:-8081}:${TELEMETRY_SERVER_PORT:-8081}"
+    environment:
+      SERVER_PORT: ${TELEMETRY_SERVER_PORT:-8081}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
+      SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
+      PULSEGUARD_KAFKA_TOPIC: ${PULSEGUARD_KAFKA_TOPIC:-api.telemetry.v1}
+      PULSEGUARD_KAFKA_SEND_TIMEOUT_MS: ${PULSEGUARD_KAFKA_SEND_TIMEOUT_MS:-2000}
+      PULSEGUARD_IDEMPOTENCY_TTL_SECONDS: ${PULSEGUARD_IDEMPOTENCY_TTL_SECONDS:-3600}
+      PULSEGUARD_REDIS_TIMEOUT_MS: ${PULSEGUARD_REDIS_TIMEOUT_MS:-200}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${TELEMETRY_SERVER_PORT:-8081}/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 25s
+
+  anomaly-scorer:
+    build:
+      context: ./services/anomaly-scorer
+      dockerfile: Dockerfile
+    container_name: pulseguard-anomaly-scorer
+    ports:
+      - "${SCORER_METRICS_PORT:-8000}:${SCORER_METRICS_PORT:-8000}"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-api.telemetry.v1}
+      KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-pulseguard-anomaly-scorer}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      WINDOW_SECONDS: ${WINDOW_SECONDS:-60}
+      RISK_TTL_SECONDS: ${RISK_TTL_SECONDS:-15}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-1.0}
+      HEARTBEAT_TTL_SECONDS: ${HEARTBEAT_TTL_SECONDS:-6}
+      METRICS_PORT: ${SCORER_METRICS_PORT:-8000}
+      ARTIFACT_DIR: ${ARTIFACT_DIR:-/app/artifacts}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; port = os.environ.get('METRICS_PORT', '8000'); urllib.request.urlopen(f'http://localhost:{port}/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  guardrail-policy-service:
+    build:
+      context: ./services/guardrail-policy-service
+      dockerfile: Dockerfile
+    container_name: pulseguard-guardrail-policy
+    ports:
+      - "${GUARDRAIL_SERVER_PORT:-8082}:${GUARDRAIL_SERVER_PORT:-8082}"
+    environment:
+      SERVER_PORT: ${GUARDRAIL_SERVER_PORT:-8082}
+      SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
+      SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
+      PULSEGUARD_REDIS_TIMEOUT_MS: ${PULSEGUARD_REDIS_TIMEOUT_MS:-200}
+      PULSEGUARD_RISK_STALENESS_MS: ${PULSEGUARD_RISK_STALENESS_MS:-20000}
+      PULSEGUARD_REQUIRE_SCORER_HEARTBEAT: ${PULSEGUARD_REQUIRE_SCORER_HEARTBEAT:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+      anomaly-scorer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${GUARDRAIL_SERVER_PORT:-8082}/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 25s

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulseguard.local/contracts/guardrail-evaluate.v1.schema.json",
+  "title": "GuardrailEvaluateV1",
+  "description": "Synchronous request/response contract for guardrail-policy-service POST /v1/evaluate.",
+  "type": "object",
+  "properties": {
+    "request": {
+      "type": "object",
+      "required": ["tenant_id", "endpoint_group", "method"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "endpoint_group": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "method": { "type": "string", "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"] },
+        "status_code": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "latency_ms": { "type": "number", "minimum": 0 },
+        "request_bytes": { "type": "integer", "minimum": 0 },
+        "timestamp_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": ["decision", "risk_score", "source", "model_version", "reason"],
+      "properties": {
+        "decision": { "type": "string", "enum": ["ALLOW", "THROTTLE", "BLOCK"] },
+        "risk_score": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "source": { "type": "string" },
+        "model_version": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

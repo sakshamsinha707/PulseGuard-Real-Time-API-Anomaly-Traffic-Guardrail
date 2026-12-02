@@ -1,0 +1,59 @@
+server:
+  port: ${SERVER_PORT:8082}
+  tomcat:
+    threads:
+      max: 256
+      min-spare: 32
+
+spring:
+  application:
+    name: guardrail-policy-service
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: ${PULSEGUARD_REDIS_TIMEOUT_MS:200}ms
+      lettuce:
+        pool:
+          enabled: true
+          max-active: 64
+          max-idle: 32
+          min-idle: 8
+
+pulseguard:
+  redis:
+    risk-key-prefix: "pulseguard:risk:"
+    heartbeat-key: "pulseguard:scorer:heartbeat"
+    require-scorer-heartbeat: ${PULSEGUARD_REQUIRE_SCORER_HEARTBEAT:true}
+    risk-staleness-ms: ${PULSEGUARD_RISK_STALENESS_MS:20000}
+  policy:
+    throttle-threshold: 0.55
+    block-threshold: 0.80
+    local-window-seconds: 10
+    local-throttle-rps: 30.0
+    local-block-rps: 80.0
+    local-throttle-error-rate: 0.45
+    local-block-error-rate: 0.80
+  circuit-breaker:
+    failure-rate-threshold: 50
+    sliding-window-size: 20
+    minimum-number-of-calls: 10
+    wait-duration-in-open-state-ms: 5000
+    permitted-calls-in-half-open-state: 3
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        guardrail.evaluate.latency: true
+        guardrail.risk.score: true
